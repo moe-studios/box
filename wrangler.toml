@@ -1,0 +1,24 @@
+name = "desuwa-box"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "box.desuwa.moe/*", zone_name = "desuwa.moe" }]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "none"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "desuwa-box"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[ratelimits]]
+name = "UPLOADS"
+namespace_id = "38926145"
+simple = { limit = 20, period = 60 }

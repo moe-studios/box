@@ -1,0 +1,256 @@
+:root {
+  color-scheme: light;
+  --paper: #fffff4;
+  --ink: #17172b;
+  --blue: #2347ac;
+  --muted: #515469;
+  --tint: #d4e0ff;
+  --shade: #f1f4ff;
+  --line: #818baa;
+  --panel: #fff;
+  --warn: #9a2631;
+  scrollbar-color: var(--line) var(--paper);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #131319;
+    --ink: #f7f4e7;
+    --blue: #adc4ff;
+    --muted: #c1c2d3;
+    --tint: #354675;
+    --shade: #1d2131;
+    --line: #838ba8;
+    --panel: #191920;
+    --warn: #ffabb3;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0 auto;
+  padding: clamp(20px, 6vh, 64px) 16px 60px;
+  max-width: 700px;
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    17px/1.45 Georgia,
+    "Times New Roman",
+    serif;
+  accent-color: var(--blue);
+  caret-color: var(--blue);
+}
+::selection {
+  background: var(--tint);
+  color: var(--ink);
+}
+header,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header {
+  padding-bottom: 13px;
+  border-bottom: 1px dotted var(--line);
+  margin-bottom: 28px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(24px, 6vw, 32px);
+  line-height: 1.2;
+  color: var(--blue);
+}
+h1 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+h2 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+button,
+a {
+  color: var(--blue);
+  text-underline-offset: 3px;
+}
+button {
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  min-height: 44px;
+  flex-shrink: 0;
+  text-decoration: underline;
+}
+button:hover,
+a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+:focus-visible,
+input:focus-visible + span {
+  outline: 3px solid var(--blue);
+  outline-offset: 4px;
+}
+#drop {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 320px;
+  background: var(--panel);
+  border: 2px dashed var(--line);
+  text-align: center;
+  padding: 28px 12px;
+}
+#drop.active {
+  border-color: var(--blue);
+  background: var(--shade);
+}
+svg {
+  color: var(--blue);
+  overflow: visible;
+  margin-bottom: 12px;
+}
+#drop.active #cat,
+#drop:focus-within #cat {
+  transform: translateY(-9px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #cat {
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 24px;
+  min-height: 46px;
+  background: var(--blue);
+  color: var(--panel);
+  text-decoration: none;
+  font-weight: 700;
+  margin: 18px 0 10px;
+  border-radius: 5px;
+}
+.primary:hover {
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: none;
+}
+#hint,
+.note,
+small {
+  font-size: 16px;
+  color: var(--muted);
+}
+fieldset {
+  padding: 0;
+  min-width: 0;
+  margin: 24px 0 12px;
+  border: 0;
+}
+legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: bold;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+label {
+  position: relative;
+  cursor: pointer;
+}
+label + label {
+  border-left: 1px solid var(--line);
+}
+input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+label span {
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  font-size: clamp(14px, 3.8vw, 17px);
+  font-variant-numeric: tabular-nums;
+}
+label:hover span {
+  background: var(--shade);
+}
+input:checked + span {
+  background: var(--tint);
+  font-weight: bold;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#status:not(:empty),
+#results {
+  margin-top: 24px;
+}
+#status,
+article {
+  overflow-wrap: anywhere;
+}
+progress {
+  width: 100%;
+}
+article {
+  border-top: 1px dotted var(--line);
+  margin-top: 12px;
+  padding: 8px 0;
+}
+.row a {
+  font: 15px/1.5 monospace;
+  min-width: 0;
+}
+.delete {
+  color: var(--warn);
+}
+.copy {
+  font-weight: bold;
+}
+small {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  body {
+    padding-inline: 12px;
+  }
+  #drop {
+    min-height: 275px;
+    padding: 20px 8px;
+  }
+  header {
+    margin-bottom: 18px;
+  }
+  svg {
+    height: 74px;
+  }
+  #hint,
+  .note {
+    font-size: 15px;
+  }
+}

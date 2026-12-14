@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Box · desuwa.moe</title>
+    <link rel="stylesheet" href="/box.css" />
+    <script src="/box.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>box.<a href="https://desuwa.moe/">desuwa.moe</a></h1>
+      <button hidden id="logout">Sign out</button>
+    </header>
+    <main>
+      <section id="drop" aria-labelledby="title">
+        <svg
+          width="104"
+          height="94"
+          viewBox="0 0 104 94"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M15 42 52 28 89 42 52 59Z" fill="var(--shade)" />
+          <g id="cat">
+            <path
+              d="M27 43Q21 34 28 24L28 7Q36 8 43 16Q51 13 60 16Q68 8 76 7L76 25Q83 33 77 43Q70 53 52 53Q34 53 27 43Z"
+              fill="var(--paper)"
+            />
+            <path
+              d="M41 30v4m22-4v4M48 37q2 4 4 0 2 4 4 0M31 35l-12-3m12 7-11 2m53-6 12-3m-12 7 11 2"
+            />
+          </g>
+          <path d="M15 42 52 56 89 42V73L52 88 15 73Z" fill="var(--paper)" />
+          <path d="M52 56V88" />
+          <path
+            d="m15 42 37 14-11 13L4 54Zm74 0L52 56l11 13 37-15Z"
+            fill="var(--tint)"
+          />
+        </svg>
+        <h2 id="title">Share a file</h2>
+        <a class="primary" href="/auth/login" id="login"
+          >Sign in with desuwa.moe</a
+        >
+        <button class="primary" hidden id="choose">Choose a file</button>
+        <input type="file" hidden id="file" />
+        <p id="hint">Sign in to upload files up to 95 MiB.</p>
+      </section>
+      <fieldset>
+        <legend>Link expires in</legend>
+        <div class="choices">
+          <label
+            ><input type="radio" name="ttl" value="1h" /><span
+              >1 hour</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="ttl" value="6h" /><span
+              >6 hours</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="ttl" value="1d" checked /><span
+              >1 day</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="ttl" value="3d" /><span
+              >3 days</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="ttl" value="7d" /><span
+              >7 days</span
+            ></label
+          >
+        </div>
+      </fieldset>
+      <p class="note">
+        Anyone with the link can download the file and see its original
+        filename.
+      </p>
+      <noscript>Enable JavaScript to upload files.</noscript>
+      <p id="status" role="status"></p>
+      <progress hidden max="100" aria-label="Upload progress"></progress>
+      <section hidden id="results" aria-labelledby="recent">
+        <h2 id="recent">Your links</h2>
+        <div id="list"></div>
+      </section>
+      <template
+        ><article>
+          <div class="row">
+            <strong></strong><button class="delete">Delete</button>
+          </div>
+          <div class="row"><a></a><button class="copy">Copy link</button></div>
+          <small></small></article
+      ></template>
+    </main>
+  </body>
+</html>

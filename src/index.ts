@@ -1,0 +1,72 @@
+import { login, logout, read, callback, origin } from "./auth.ts";
+import { upload, download, remove, sweep, filePath } from "./files.ts";
+interface Env {
+  SESSION_KEY: string;
+  FILES: R2Bucket;
+  ASSETS: Fetcher;
+  UPLOADS: RateLimit;
+}
+async function route(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url),
+    path = url.pathname,
+    method = req.method;
+  if (url.protocol !== "https:")
+    return new Response(null, {
+      status: 308,
+      headers: { location: origin + path + url.search },
+    });
+  if (method === "GET" && path === "/auth/login") return login(env.SESSION_KEY);
+  if (method === "GET" && path === "/auth/callback")
+    return callback(req, env.SESSION_KEY);
+  if (path.startsWith("/api/")) {
+    const sub = (await read(req, env.SESSION_KEY))?.sub;
+    if (path === "/api/session" && method === "GET")
+      return Response.json({ signedIn: !!sub });
+    if (!sub) return new Response("Please sign in again.", { status: 401 });
+    if (req.headers.get("Origin") !== origin)
+      return new Response("Wrong origin.", { status: 403 });
+    if (path === "/api/logout" && method === "POST") return logout();
+    if (method === "POST" && path === "/api/upload") {
+      if (!(await env.UPLOADS.limit({ key: sub })).success)
+        return new Response("Too many uploads. Wait one minute and retry.", {
+          status: 429,
+        });
+      return upload(req, env.FILES, sub);
+    }
+    if (method === "DELETE" && filePath.test(path.slice(4)))
+      return remove(env.FILES, path.slice(5), sub);
+  }
+  if ((method === "GET" || method === "HEAD") && filePath.test(path))
+    return download(req, env.FILES, path.slice(1));
+  if (
+    (method === "GET" || method === "HEAD") &&
+    ["/", "/box.js", "/box.css"].includes(path)
+  )
+    return env.ASSETS.fetch(req);
+  return new Response("Not found.", { status: 404 });
+}
+export default {
+  async scheduled(_event: ScheduledController, env: Env) {
+    await sweep(env.FILES);
+  },
+  async fetch(req: Request, env: Env) {
+    let res: Response;
+    try {
+      res = await route(req, env);
+    } catch {
+      res = new Response("Service unavailable. Please retry.", { status: 503 });
+    }
+    const out = new Response(res.body, res);
+    out.headers.set("Cache-Control", "private, no-store, no-transform");
+    out.headers.set("Referrer-Policy", "no-referrer");
+    out.headers.set("X-Content-Type-Options", "nosniff");
+    out.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    out.headers.set(
+      "Content-Security-Policy",
+      out.headers.has("Content-Disposition")
+        ? "default-src 'none'; frame-ancestors 'none'; sandbox"
+        : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'",
+    );
+    return out;
+  },
+} satisfies ExportedHandler<Env>;
