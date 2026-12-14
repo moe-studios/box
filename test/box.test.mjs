@@ -16,7 +16,7 @@ const bucket = proxy.env.FILES;
 env.FILES = {
   put: async (k, body, opts) =>
     bucket.put(k, await new Response(body).arrayBuffer(), opts),
-  get: (k) => bucket.get(k),
+  get: (k, opts) => bucket.get(k, opts),
   head: (k) => bucket.head(k),
   list: (o) => bucket.list(o),
   delete: (k) => bucket.delete(k),
@@ -43,14 +43,16 @@ test("public random URL, original UTF-8 attachment, exact bytes, owner-only dele
   assert.match(url, /^https:\/\/box\.desuwa\.moe\/[\w-]{22}\.txt$/);
   const path = new URL(url).pathname;
   assert.ok(Math.abs(expires - Date.now() - 86400000) < 5000);
-  const file = await call(path);
+  const file = await call(path + "?download=1");
   assert.equal(await file.text(), "hello");
   assert.match(file.headers.get("cache-control"), /no-store/);
   const cd = file.headers.get("content-disposition");
   assert.match(cd, /^attachment; filename="[ -~]+"; filename\*=UTF-8''/);
   assert.equal(decodeURIComponent(cd.split("''")[1]), name);
   assert.equal(
-    (await call(path, { method: "HEAD" })).headers.get("content-disposition"),
+    (await call(path + "?download=1", { method: "HEAD" })).headers.get(
+      "content-disposition",
+    ),
     cd,
   );
   const del = async (sub) =>
@@ -61,6 +63,119 @@ test("public random URL, original UTF-8 attachment, exact bytes, owner-only dele
   assert.equal((await del("other")).status, 404);
   assert.equal((await del("test")).status, 204);
   assert.equal((await call(path)).status, 404);
+});
+async function share(name, data) {
+  const r = await call("/api/upload", {
+    method: "POST",
+    headers: {
+      origin,
+      cookie: await session(),
+      "X-Expiry": "1d",
+      "X-Filename": encodeURIComponent(name),
+      "Content-Length": String(Buffer.byteLength(data)),
+      "Content-Type": "image/png",
+    },
+    body: data,
+  });
+  assert.equal(r.status, 201);
+  return new URL((await r.json()).url).pathname;
+}
+test("inline uses byte signatures and safe types, preserving filename and security headers on GET and HEAD", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=",
+    "base64",
+  );
+  for (const [name, data, type] of [
+    ["絵.PNG", png, "image/png"],
+    ["hi.txt", "Hello world", "text/plain; charset=utf-8"],
+    ["notes.md", "# Hello", "text/plain; charset=utf-8"],
+  ]) {
+    const path = await share(name, data);
+    for (const method of ["GET", "HEAD"]) {
+      const r = await call(path, { method });
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get("content-type"), type);
+      assert.ok(r.headers.get("content-disposition").startsWith("inline;"));
+      assert.equal(
+        decodeURIComponent(r.headers.get("content-disposition").split("''")[1]),
+        name,
+      );
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+      assert.match(r.headers.get("content-security-policy"), /sandbox/);
+      assert.deepEqual(
+        Buffer.from(await r.arrayBuffer()),
+        Buffer.from(method === "GET" ? data : ""),
+      );
+    }
+  }
+});
+test("active, unknown, empty and mislabeled data cannot opt into inline", async () => {
+  for (const [name, data] of [
+    ["a.html", "hello"],
+    ["a.svg", "<svg/>"],
+    ["a.pdf", "%PDF-1.4"],
+    ["a.js", "alert(1)"],
+    ["a.zip", "PK"],
+    ["a.png", "<html>"],
+    ["a.webp", "RIFFxxxxWAVE"],
+    ["a.mp4", "<svg/>"],
+    ["a.txt", "\0test"],
+    ["a.txt", ""],
+    ["a.txt", "<!doctype html>"],
+    ["a.bin", "GIF89a"],
+  ]) {
+    const path = await share(name, data);
+    const r = await call(path + "?inline=1");
+    assert.equal(r.status, 200, name);
+    assert.equal(
+      r.headers.get("content-type"),
+      "application/octet-stream",
+      name,
+    );
+    assert.match(r.headers.get("content-disposition"), /^attachment;/);
+    assert.equal(await r.text(), data);
+  }
+});
+test("media seeks return exact bytes and the same verified type, without exposing expired ranges", async (t) => {
+  const bytes = Buffer.concat([
+    Buffer.from("000000206674797069736f6d", "hex"),
+    randomBytes(1012),
+  ]);
+  const path = await share("movie.mp4", bytes);
+  for (const [range, start, end] of [
+    ["bytes=0-1", 0, 1],
+    ["bytes=700-", 700, 1023],
+    ["bytes=-100", 924, 1023],
+    ["bytes=500-9999", 500, 1023],
+  ]) {
+    const r = await call(path, { headers: { range } });
+    assert.equal(r.status, 206);
+    assert.equal(r.headers.get("accept-ranges"), "bytes");
+    const policy = r.headers.get("content-security-policy");
+    assert.match(
+      policy,
+      /sandbox allow-same-origin; media-src https:\/\/box\.desuwa\.moe\//,
+    );
+    assert.doesNotMatch(policy, /allow-scripts|script-src/);
+    assert.equal(r.headers.get("content-type"), "video/mp4");
+    assert.equal(r.headers.get("content-range"), `bytes ${start}-${end}/1024`);
+    assert.equal(Number(r.headers.get("content-length")), end - start + 1);
+    assert.deepEqual(
+      Buffer.from(await r.arrayBuffer()),
+      bytes.subarray(start, end + 1),
+    );
+  }
+  for (const range of ["bytes=1024-", "bytes=20-19", "bytes=-0"]) {
+    const r = await call(path, { headers: { range } });
+    assert.equal(r.status, 416);
+    assert.equal(r.headers.get("content-range"), "bytes */1024");
+  }
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 86400000);
+  assert.equal(
+    (await call(path, { headers: { range: "bytes=0-1" } })).status,
+    404,
+  );
 });
 test("only finite lifetimes; invalid names and sizes are rejected before storage", async () => {
   for (const ttl of ["0", "never", "30d", "__proto__", ""])

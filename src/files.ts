@@ -1,5 +1,6 @@
 import { base64url } from "jose";
 import { origin } from "./auth.ts";
+import { preview } from "./preview.ts";
 const lifetimes = new Map([
   ["1h", 1],
   ["6h", 6],
@@ -30,13 +31,13 @@ function filename(req: Request) {
     return null;
   }
 }
-function disposition(name: string) {
+function disposition(name: string, inline: boolean) {
   const fallback = name.replace(/[^a-zA-Z0-9 ._+-]/gu, "_");
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,
     (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
   );
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 export async function upload(req: Request, bucket: R2Bucket, owner: string) {
   const ttl = req.headers.get("X-Expiry") ?? "";
@@ -65,25 +66,61 @@ export async function upload(req: Request, bucket: R2Bucket, owner: string) {
     { status: 201 },
   );
 }
+// Ignore unsupported multi-range requests. Invalid bounds on a single range
+// are unsatisfiable and must not fall through to a full download.
+function byteRange(req: Request, size: number) {
+  if (req.method !== "GET" || req.headers.has("If-Range")) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(req.headers.get("Range") ?? "");
+  if (!match || (!match[1] && !match[2])) return null;
+  const offset = match[1]
+    ? Number(match[1])
+    : Math.max(0, size - Number(match[2]));
+  const end =
+    match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  if (offset > end) return "unsatisfiable";
+  return { offset, length: end - offset + 1 };
+}
 export async function download(req: Request, bucket: R2Bucket, key: string) {
-  const obj =
-    req.method === "HEAD" ? await bucket.head(key) : await bucket.get(key);
-  if (!obj) return notFound();
-  const body = obj && "body" in obj ? (obj as R2ObjectBody).body : null;
-  if (!(expiration(obj) > Date.now()) || !obj.customMetadata?.name) {
-    await body?.cancel();
+  const obj = await bucket.head(key);
+  if (!obj || !(expiration(obj) > Date.now()) || !obj.customMetadata?.name)
     return notFound();
-  }
   const name = new TextDecoder().decode(
     base64url.decode(obj.customMetadata.name),
   );
-  return new Response(body, {
-    headers: {
-      "Content-Disposition": disposition(name),
-      "Content-Type": "application/octet-stream",
-      "Content-Length": String(obj.size),
-    },
+  const range = byteRange(req, obj.size);
+  if (range === "unsatisfiable")
+    return new Response(null, {
+      status: 416,
+      headers: {
+        "Content-Range": `bytes */${obj.size}`,
+        "Accept-Ranges": "bytes",
+      },
+    });
+  const force = new URL(req.url).searchParams.get("download") === "1";
+  const media = force ? null : await preview(bucket, obj, name);
+  const headers = new Headers({
+    "Content-Disposition": disposition(name, !!media),
+    "Content-Type": media?.type ?? "application/octet-stream",
+    "Content-Length": String(range?.length ?? obj.size),
+    "Accept-Ranges": "bytes",
   });
+  if (req.method === "HEAD") return new Response(null, { headers });
+  if (range)
+    headers.set(
+      "Content-Range",
+      `bytes ${range.offset}-${range.offset + range.length - 1}/${obj.size}`,
+    );
+  let body;
+  if (media?.complete)
+    body = range
+      ? media.complete.subarray(range.offset, range.offset + range.length)
+      : media.complete;
+  else {
+    const file = await bucket.get(key, range ? { range } : {});
+    if (!file) return notFound();
+    body = file.body;
+  }
+  return new Response(body, { status: range ? 206 : 200, headers });
 }
 export async function remove(bucket: R2Bucket, key: string, owner: string) {
   if ((await bucket.head(key))?.customMetadata?.owner !== owner)

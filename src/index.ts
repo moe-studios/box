@@ -61,12 +61,20 @@ export default {
     out.headers.set("Referrer-Policy", "no-referrer");
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    out.headers.set(
-      "Content-Security-Policy",
-      out.headers.has("Content-Disposition")
-        ? "default-src 'none'; frame-ancestors 'none'; sandbox"
-        : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'",
-    );
+    const base = "default-src 'none'; frame-ancestors 'none'; base-uri 'none';";
+    let policy = `${base} form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'`;
+    if (out.headers.has("Content-Disposition")) {
+      policy = `${base} form-action 'none'; sandbox`;
+      const type = out.headers.get("Content-Type") ?? "";
+      const resource = origin + new URL(req.url).pathname;
+      // Native media documents re-fetch their own URL for seeking. An opaque
+      // origin breaks playback. Do not permit scripts or cross-origin reads.
+      if (/^(audio|video)\//.test(type))
+        policy += ` allow-same-origin; media-src ${resource}`;
+      if (type.startsWith("image/"))
+        policy += `; img-src ${resource}; style-src-attr 'unsafe-inline'`;
+    }
+    out.headers.set("Content-Security-Policy", policy);
     return out;
   },
 } satisfies ExportedHandler<Env>;
