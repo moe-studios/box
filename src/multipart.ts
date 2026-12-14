@@ -108,10 +108,15 @@ export async function manage(
     return invalid();
   // Retrying a lost completion response must return the original link.
   let obj = await env.FILES.head(key);
-  if (!obj)
-    obj = await upload.complete(
+  if (!obj) {
+    await upload.complete(
       tags.map((etag, i) => ({ partNumber: i + 1, etag })),
     );
+    // The live completion response can omit metadata. Read the stored object
+    // before returning a link, just as the download handler will.
+    obj = await env.FILES.head(key);
+    if (!obj) throw Error("Multipart object unavailable");
+  }
   if (obj.customMetadata?.owner !== owner || obj.size !== size)
     return invalid();
   return shared(obj);

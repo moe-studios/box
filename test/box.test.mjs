@@ -19,7 +19,17 @@ const proxy = await getPlatformProxy({ persist: false });
 const bucket = proxy.env.FILES;
 env.FILES = {
   createMultipartUpload: (...args) => bucket.createMultipartUpload(...args),
-  resumeMultipartUpload: (...args) => bucket.resumeMultipartUpload(...args),
+  // Live R2 can acknowledge completion without returning the stored metadata.
+  resumeMultipartUpload: (...args) => {
+    const upload = bucket.resumeMultipartUpload(...args);
+    return {
+      abort: () => upload.abort(),
+      complete: async (parts) => {
+        const { key, size } = await upload.complete(parts);
+        return { key, size };
+      },
+    };
+  },
   put: async (k, body, opts) =>
     bucket.put(k, await new Response(body).arrayBuffer(), opts),
   get: (k, opts) => bucket.get(k, opts),
