@@ -13,7 +13,7 @@ For signed-in Desuwa users, a direct upload surface, not a storage browser.
 
 THESIS: Extend the Desuwa service directory's small personal web design into a useful drop target, without a marketing page.
 
-OWN-WORLD: Georgia, paper and ink in both color schemes, cobalt links, ruled expiry selector, original cat parcel icon.
+OWN-WORLD: Georgia, paper and ink in both color schemes, pink links, ruled expiry selector, original cat parcel icon.
 
 STORY: Sign in, set lifetime, choose a file or drop one. Show a readable filename warning, progress and the copyable result.
 

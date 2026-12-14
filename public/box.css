@@ -1,12 +1,12 @@
 :root {
   color-scheme: light;
-  --paper: #fffff4;
-  --ink: #17172b;
-  --blue: #2347ac;
-  --muted: #515469;
-  --tint: #d4e0ff;
-  --shade: #f1f4ff;
-  --line: #818baa;
+  --paper: #fff7fb;
+  --ink: #2d1724;
+  --accent: #bc1668;
+  --muted: #6d4b5e;
+  --tint: #ffd9ec;
+  --shade: #fff0f7;
+  --line: #a26684;
   --panel: #fff;
   --warn: #9a2631;
   scrollbar-color: var(--line) var(--paper);
@@ -14,14 +14,14 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --paper: #131319;
-    --ink: #f7f4e7;
-    --blue: #adc4ff;
-    --muted: #c1c2d3;
-    --tint: #354675;
-    --shade: #1d2131;
-    --line: #838ba8;
-    --panel: #191920;
+    --paper: #181116;
+    --ink: #fff1f8;
+    --accent: #ff92c7;
+    --muted: #d8baca;
+    --tint: #59223f;
+    --shade: #371d2b;
+    --line: #bb829e;
+    --panel: #23191f;
     --warn: #ffabb3;
   }
 }
@@ -41,8 +41,8 @@ body {
     17px/1.45 Georgia,
     "Times New Roman",
     serif;
-  accent-color: var(--blue);
-  caret-color: var(--blue);
+  accent-color: var(--accent);
+  caret-color: var(--accent);
 }
 ::selection {
   background: var(--tint);
@@ -68,7 +68,7 @@ p {
 h1 {
   font-size: clamp(24px, 6vw, 32px);
   line-height: 1.2;
-  color: var(--blue);
+  color: var(--accent);
 }
 h1 a {
   color: var(--ink);
@@ -80,7 +80,7 @@ h2 {
 }
 button,
 a {
-  color: var(--blue);
+  color: var(--accent);
   text-underline-offset: 3px;
 }
 button {
@@ -104,7 +104,7 @@ button:disabled {
 }
 :focus-visible,
 input:focus-visible + span {
-  outline: 3px solid var(--blue);
+  outline: 3px solid var(--accent);
   outline-offset: 4px;
 }
 #drop {
@@ -118,11 +118,11 @@ input:focus-visible + span {
   padding: 28px 12px;
 }
 #drop.active {
-  border-color: var(--blue);
+  border-color: var(--accent);
   background: var(--shade);
 }
 svg {
-  color: var(--blue);
+  color: var(--accent);
   overflow: visible;
   margin-bottom: 12px;
 }
@@ -141,7 +141,7 @@ svg {
   justify-content: center;
   padding: 10px 24px;
   min-height: 46px;
-  background: var(--blue);
+  background: var(--accent);
   color: var(--panel);
   text-decoration: none;
   font-weight: 700;
@@ -202,7 +202,7 @@ label:hover span {
 input:checked + span {
   background: var(--tint);
   font-weight: bold;
-  color: var(--blue);
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
