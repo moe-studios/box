@@ -107,7 +107,8 @@ export async function callback(req: Request, secret: string) {
   try {
     const r = await fetch(issuer + "/oidc/token", {
       method: "POST",
-      redirect: "error",
+      // workerd accepts manual; the !r.ok guard rejects every redirect.
+      redirect: "manual",
       body: new URLSearchParams({
         client_id,
         redirect_uri,
