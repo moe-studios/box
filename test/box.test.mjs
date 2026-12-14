@@ -6,6 +6,10 @@ const origin = "https://box.desuwa.moe";
 const SESSION_KEY = randomBytes(48).toString("hex");
 const env = {
   SESSION_KEY,
+  R2_SIGNER: JSON.stringify({
+    accessKeyId: "test",
+    secretAccessKey: randomBytes(32).toString("hex"),
+  }),
   UPLOADS: { limit: async () => ({ success: true }) },
 };
 import app from "../src/index.ts";
@@ -14,6 +18,8 @@ const proxy = await getPlatformProxy({ persist: false });
 // The Node → workerd proxy loses the stream length. Materialize tiny test fixtures only.
 const bucket = proxy.env.FILES;
 env.FILES = {
+  createMultipartUpload: (...args) => bucket.createMultipartUpload(...args),
+  resumeMultipartUpload: (...args) => bucket.resumeMultipartUpload(...args),
   put: async (k, body, opts) =>
     bucket.put(k, await new Response(body).arrayBuffer(), opts),
   get: (k, opts) => bucket.get(k, opts),
@@ -262,4 +268,75 @@ test("authorization starts with PKCE and rejects forged callbacks", async () => 
   });
   assert.equal(forged.status, 400);
   assert.doesNotMatch(forged.headers.get("set-cookie") || "", /__Host-box=/);
+});
+const limit = 10 * 1024 ** 3;
+async function multipart(action, headers = {}, body, sub = "test") {
+  return call("/api/" + action, {
+    method: "POST",
+    headers: {
+      origin,
+      cookie: await session(sub),
+      ...headers,
+      ...(body ? { "Content-Length": String(body.length) } : {}),
+    },
+    body,
+  });
+}
+function start(size, ttl = "1h") {
+  return multipart("start", {
+    "X-Size": String(size),
+    "X-Filename": "movie.mp4",
+    "X-Expiry": ttl,
+  });
+}
+test("multipart accepts 10 GiB exactly and signs only the owner's numbered, sized parts", async () => {
+  assert.equal((await start(limit + 1)).status, 413);
+  assert.equal((await start(1, "forever")).status, 400);
+  const r = await start(limit);
+  assert.equal(r.status, 201);
+  const { ticket, partSize } = await r.json();
+  assert.equal(partSize, 32 * 1024 ** 2);
+  const h = { "X-Ticket": ticket, "X-Part": "320" };
+  assert.equal((await multipart("part", h, undefined, "other")).status, 403);
+  assert.equal(
+    (await multipart("part", { ...h, "X-Ticket": ticket + "z" })).status,
+    403,
+  );
+  for (const n of ["321", "0", "1.5"])
+    assert.equal((await multipart("part", { ...h, "X-Part": n })).status, 400);
+  const u = new URL((await (await multipart("part", h)).json()).url);
+  assert.match(u.pathname, /^\/desuwa-box\/[\w-]{22}\.mp4$/);
+  assert.equal(u.searchParams.get("partNumber"), "320");
+  assert.equal(
+    u.searchParams.get("X-Amz-SignedHeaders"),
+    "content-length;host",
+  );
+  assert.equal(u.searchParams.get("X-Amz-Expires"), "900");
+  assert.equal((await multipart("complete", h, "[]")).status, 400);
+  assert.equal((await multipart("abort", h)).status, 204);
+});
+test("multipart completion preserves metadata, bytes and expiry on retry", async () => {
+  const { ticket } = await (await start(5)).json();
+  const h = { "X-Ticket": ticket };
+  const u = new URL(
+    (await (await multipart("part", { ...h, "X-Part": "1" })).json()).url,
+  );
+  const key = u.pathname.split("/").pop();
+  const m = await bucket.resumeMultipartUpload(
+    key,
+    u.searchParams.get("uploadId"),
+  );
+  const { etag } = await m.uploadPart(1, "hello");
+  const body = JSON.stringify([etag]);
+  assert.equal((await call("/" + key)).status, 404);
+  assert.equal((await multipart("complete", h, body, "other")).status, 403);
+  const first = await multipart("complete", h, body);
+  assert.equal(first.status, 201);
+  const share = await first.json();
+  assert.equal(share.url, origin + "/" + key);
+  assert.ok(Math.abs(share.expires - Date.now() - 3600000) < 5000);
+  assert.deepEqual(await (await multipart("complete", h, body)).json(), share);
+  const res = await call("/" + key);
+  assert.match(res.headers.get("content-disposition"), /movie.mp4/);
+  assert.equal(await res.text(), "hello");
 });

@@ -14,8 +14,8 @@ function session(active) {
   choose.hidden = logout.hidden = !active;
   $("#title").textContent = active ? "Drop a file here" : "Share a file";
   $("#hint").textContent = active
-    ? "or paste a file, up to 95 MiB"
-    : "Sign in to upload files up to 95 MiB.";
+    ? "or paste a file, up to 10 GiB"
+    : "Sign in to upload files up to 10 GiB.";
   if (!active) {
     $("#list").replaceChildren();
     $("#results").hidden = true;
@@ -91,7 +91,108 @@ function result(file, { url, expires }) {
   $("#list").prepend(row);
   $("#results").hidden = false;
 }
-function send(files) {
+async function api(action, headers, body, signal) {
+  const r = await fetch("/api/" + action, {
+    method: "POST",
+    headers,
+    body,
+    signal,
+  });
+  if (!r.ok) {
+    if (r.status === 401) session(false);
+    const message = r.headers.get("content-type")?.startsWith("text/plain")
+      ? (await r.text()).slice(0, 150)
+      : "Upload failed. Try again.";
+    throw Object.assign(new Error(message), {
+      permanent: r.status < 500 && r.status !== 408,
+    });
+  }
+  if (r.status !== 204) return r.json();
+}
+async function retry(task, signal) {
+  for (let n = 0; ; n++) {
+    signal.throwIfAborted();
+    try {
+      return await task();
+    } catch (err) {
+      if (err.permanent || signal.aborted || n === 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 600 * 2 ** n));
+    }
+  }
+}
+function put(url, blob, report, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.timeout = 15 * 60 * 1000;
+    const abort = () => xhr.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    xhr.onloadend = () => signal.removeEventListener("abort", abort);
+    xhr.upload.onprogress = (e) => report(e.loaded);
+    const fail = () =>
+      reject(
+        new Error("Part upload failed. Check your connection and try again."),
+      );
+    xhr.onabort = xhr.onerror = xhr.ontimeout = fail;
+    xhr.onload = () => {
+      const tag = xhr.getResponseHeader("ETag")?.replace(/^"|"$/g, "");
+      if (xhr.status !== 200 || !tag) return fail();
+      report(blob.size);
+      resolve(tag);
+    };
+    xhr.send(blob);
+  });
+}
+async function direct(file, headers) {
+  // Empty files have no parts. Keep the original same-origin endpoint for these.
+  if (!file.size) return api("upload", headers, file);
+  const { ticket, partSize } = await api("start", {
+    ...headers,
+    "X-Size": String(file.size),
+  });
+  const auth = { "X-Ticket": ticket };
+  const count = Math.ceil(file.size / partSize),
+    tags = new Array(count),
+    loaded = new Array(count).fill(0);
+  const controller = new AbortController(),
+    signal = controller.signal;
+  let next = 0;
+  async function lane() {
+    while (next < count) {
+      const i = next++,
+        chunk = file.slice(i * partSize, (i + 1) * partSize);
+      function report(bytes) {
+        loaded[i] = bytes;
+        progress.value =
+          (100 * loaded.reduce((sum, v) => sum + v, 0)) / file.size;
+      }
+      tags[i] = await retry(async () => {
+        report(0);
+        const { url } = await api(
+          "part",
+          { ...auth, "X-Part": String(i + 1) },
+          undefined,
+          signal,
+        );
+        return put(url, chunk, report, signal);
+      }, signal);
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(count, 4) }, lane));
+    statusLine.textContent = "Creating link…";
+    return await retry(
+      () => api("complete", auth, JSON.stringify(tags), signal),
+      signal,
+    );
+  } catch (err) {
+    controller.abort();
+    await api("abort", auth).catch(() => {});
+    throw err;
+  }
+}
+async function send(files) {
   if (busy || !files?.length) return;
   if (!signedIn) {
     statusLine.textContent = "Sign in before dropping a file.";
@@ -102,46 +203,30 @@ function send(files) {
     return;
   }
   const file = files[0];
-  if (file.size > 95 * 1024 * 1024) {
-    statusLine.textContent = "Choose a file no larger than 95 MiB.";
+  if (file.size > 10 * 1024 ** 3) {
+    statusLine.textContent = "Choose a file no larger than 10 GiB.";
     return;
   }
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/upload");
-  xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
-  xhr.setRequestHeader("X-Expiry", $("input:checked").value);
   busy = choose.disabled = logout.disabled = options.disabled = true;
   progress.hidden = false;
   progress.value = 0;
   statusLine.textContent = "Uploading " + file.name + "…";
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable && e.total)
-      progress.value = (e.loaded / e.total) * 100;
-  };
-  xhr.onload = () => {
-    if (xhr.status === 401) session(false);
-    if (xhr.status === 201) {
-      try {
-        result(file, JSON.parse(xhr.responseText));
-        statusLine.textContent = "Link ready.";
-        return;
-      } catch {}
-    }
-    statusLine.textContent = xhr
-      .getResponseHeader("content-type")
-      ?.startsWith("text/plain")
-      ? xhr.responseText.slice(0, 150)
-      : "Upload failed. Try again.";
-  };
-  xhr.onerror = () => {
+  try {
+    const share = await direct(file, {
+      "X-Filename": encodeURIComponent(file.name),
+      "X-Expiry": $("input:checked").value,
+    });
+    result(file, share);
+    statusLine.textContent = "Link ready.";
+  } catch (err) {
     statusLine.textContent =
-      "Upload interrupted. Check your connection and try again.";
-  };
-  xhr.onloadend = () => {
+      err instanceof TypeError
+        ? "Upload interrupted. Check your connection and try again."
+        : err.message;
+  } finally {
     busy = choose.disabled = logout.disabled = options.disabled = false;
     progress.hidden = true;
-  };
-  xhr.send(file);
+  }
 }
 choose.onclick = () => pick.click();
 pick.onchange = () => {

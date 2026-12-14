@@ -13,6 +13,8 @@ const maxBytes = 95 * 1024 * 1024;
 const notFound = () =>
   new Response("File missing or expired.", { status: 404 });
 function expiration(o: R2Object) {
+  if (o.customMetadata?.bytes && String(o.size) !== o.customMetadata.bytes)
+    return 0;
   const hours = lifetimes.get(o.customMetadata?.ttl ?? "");
   return hours ? o.uploaded.getTime() + hours * 3600000 : 0;
 }
@@ -39,13 +41,21 @@ function disposition(name: string, inline: boolean) {
   );
   return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
-export async function upload(req: Request, bucket: R2Bucket, owner: string) {
+export function describe(req: Request, owner: string) {
   const ttl = req.headers.get("X-Expiry") ?? "";
   if (!lifetimes.has(ttl))
     return new Response("Choose an expiry time.", { status: 400 });
   const name = filename(req);
   if (!name)
     return new Response("Rename the file and try again.", { status: 400 });
+  const suffix = name.match(/^.+(\.[a-z0-9]{1,12})$/i)?.[1].toLowerCase() ?? "";
+  const key =
+    base64url.encode(crypto.getRandomValues(new Uint8Array(16))) + suffix;
+  return { key, customMetadata: { owner, ttl, name: base64url.encode(name) } };
+}
+export async function upload(req: Request, bucket: R2Bucket, owner: string) {
+  const info = describe(req, owner);
+  if (info instanceof Response) return info;
   const header = req.headers.get("Content-Length");
   if (!header || !/^\d+$/.test(header))
     return new Response("Missing file length.", { status: 411 });
@@ -53,16 +63,16 @@ export async function upload(req: Request, bucket: R2Bucket, owner: string) {
     return new Response("File exceeds 95 MiB.", { status: 413 });
   if (req.headers.has("Content-Encoding"))
     return new Response("Send raw file bytes.", { status: 415 });
-  const suffix = name.match(/^.+(\.[a-z0-9]{1,12})$/i)?.[1].toLowerCase() ?? "";
-  const key =
-    base64url.encode(crypto.getRandomValues(new Uint8Array(16))) + suffix;
-  const obj = await bucket.put(key, req.body ?? "", {
+  const obj = await bucket.put(info.key, req.body ?? "", {
     onlyIf: { etagDoesNotMatch: "*" },
-    customMetadata: { owner, ttl, name: base64url.encode(name) },
+    customMetadata: info.customMetadata,
   });
   if (!obj) return new Response("Retry upload.", { status: 409 });
+  return shared(obj);
+}
+export function shared(obj: R2Object) {
   return Response.json(
-    { url: origin + "/" + key, expires: expiration(obj) },
+    { url: origin + "/" + obj.key, expires: expiration(obj) },
     { status: 201 },
   );
 }

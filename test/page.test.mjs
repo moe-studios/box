@@ -20,3 +20,10 @@ test("page is served with external scripts and only supported expiries", async (
   assert.match(html, /value="1d"\s+checked/);
   assert.match(html, /original\s+filename/i);
 });
+test("browser advertises the direct 10 GiB limit", async () => {
+  for (const file of ["index.html", "box.js"]) {
+    const text = await readFile("public/" + file, "utf8");
+    assert.ok(text.includes("10 GiB"));
+    assert.ok(!text.includes("95 MiB"));
+  }
+});

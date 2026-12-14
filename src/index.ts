@@ -1,6 +1,8 @@
 import { login, logout, read, callback, origin } from "./auth.ts";
 import { upload, download, remove, sweep, filePath } from "./files.ts";
+import { start, manage, storage } from "./multipart.ts";
 interface Env {
+  R2_SIGNER: string;
   SESSION_KEY: string;
   FILES: R2Bucket;
   ASSETS: Fetcher;
@@ -26,13 +28,22 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (req.headers.get("Origin") !== origin)
       return new Response("Wrong origin.", { status: 403 });
     if (path === "/api/logout" && method === "POST") return logout();
-    if (method === "POST" && path === "/api/upload") {
+    if (
+      method === "POST" &&
+      (path === "/api/upload" || path === "/api/start")
+    ) {
       if (!(await env.UPLOADS.limit({ key: sub })).success)
         return new Response("Too many uploads. Wait one minute and retry.", {
           status: 429,
         });
+      if (path === "/api/start") return start(req, env, sub);
       return upload(req, env.FILES, sub);
     }
+    if (
+      method === "POST" &&
+      ["/api/part", "/api/complete", "/api/abort"].includes(path)
+    )
+      return manage(req, env, sub, path);
     if (method === "DELETE" && filePath.test(path.slice(4)))
       return remove(env.FILES, path.slice(5), sub);
   }
@@ -62,7 +73,7 @@ export default {
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     const base = "default-src 'none'; frame-ancestors 'none'; base-uri 'none';";
-    let policy = `${base} form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'`;
+    let policy = `${base} form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' ${storage}/desuwa-box/`;
     if (out.headers.has("Content-Disposition")) {
       policy = `${base} form-action 'none'; sandbox`;
       const type = out.headers.get("Content-Type") ?? "";
