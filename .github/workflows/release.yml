@@ -1,17 +1,27 @@
 name: Release
-run-name: Release ${{ github.ref_name }}
+run-name: Release ${{ inputs.cli_tag || github.ref_name }}
 on:
+  workflow_dispatch:
+    inputs:
+      cli_tag:
+        description: Existing CLI tag to recover after a failed build (no retagging)
+        type: string
+        required: true
+      cross_mac:
+        description: Build Apple Silicon on Intel if ARM runners are unavailable
+        type: boolean
+        default: false
   push:
     tags: ['cli-v*', 'box-v*']
 permissions:
   contents: read
-concurrency: release-${{ github.ref_name }}
+concurrency: release-${{ inputs.cli_tag || github.ref_name }}
 env:
-  TAG: ${{ github.ref_name }}
+  TAG: ${{ inputs.cli_tag || github.ref_name }}
 
 jobs:
   cli:
-    if: startsWith(github.ref_name, 'cli-v')
+    if: startsWith(inputs.cli_tag || github.ref_name, 'cli-v')
     strategy:
       fail-fast: false
       matrix: &platforms
@@ -19,17 +29,19 @@ jobs:
           - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, asset: linux-x86_64}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, asset: linux-aarch64}
           - {runner: macos-15-intel, target: x86_64-apple-darwin, asset: macos-x86_64}
-          - {runner: macos-15, target: aarch64-apple-darwin, asset: macos-aarch64}
+          - {runner: macos-26, target: aarch64-apple-darwin, asset: macos-aarch64}
           - {runner: windows-2025, target: x86_64-pc-windows-msvc, asset: windows-x86_64.exe}
           - {runner: windows-11-arm, target: aarch64-pc-windows-msvc, asset: windows-aarch64.exe}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-15-intel' || matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y musl-tools
-      - name: Test and build native CLI
+      - name: Test and build CLI
         working-directory: cli
         shell: bash
         env:
@@ -39,13 +51,21 @@ jobs:
           set -euo pipefail
           [[ $TAG =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           rustup toolchain install stable --profile minimal --target "$TARGET" --no-self-update
-          cargo +stable test --locked --target "$TARGET"
+          if [[ $TARGET == aarch64-apple-darwin && $(uname -m) == x86_64 ]]; then
+            cargo +stable test --locked
+          else
+            cargo +stable test --locked --target "$TARGET"
+          fi
           cargo +stable build --release --locked --target "$TARGET"
           ext=''
           if [[ $RUNNER_OS == Windows ]]; then ext='.exe'; fi
           exe="target/$TARGET/release/desuwa-box$ext"
-          "$exe" login --help
-          [[ $("$exe" --version | tr -d '\r') == "desuwa-box ${TAG#cli-v}" ]]
+          if [[ $TARGET == aarch64-apple-darwin && $(uname -m) == x86_64 ]]; then
+            lipo -verify_arch arm64 "$exe"
+          else
+            "$exe" login --help
+            [[ $("$exe" --version | tr -d '\r') == "desuwa-box ${TAG#cli-v}" ]]
+          fi
           mkdir ../dist
           cp "$exe" "../dist/desuwa-box-$ASSET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -61,7 +81,9 @@ jobs:
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: binary-*
@@ -84,16 +106,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix: *platforms
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-15-intel' || matrix.runner }}
     timeout-minutes: 10
     steps:
       - name: Verify released installer on Linux and macOS
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && !(inputs.cross_mac && matrix.runner == 'macos-26')
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/moe-studios/box/releases/download/$TAG/install.sh" | sh
           [[ $("$HOME/.local/bin/desuwa-box" --version) == "desuwa-box ${TAG#cli-v}" ]]
+      - name: Inspect cross-built Apple Silicon binary (not a native execution test)
+        if: inputs.cross_mac && matrix.runner == 'macos-26'
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/moe-studios/box/releases/download/$TAG/desuwa-box-macos-aarch64" -o apple-silicon
+          lipo -verify_arch arm64 apple-silicon
       - name: Verify released installer on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -103,7 +130,7 @@ jobs:
           if ((desuwa-box --version) -ne "desuwa-box $($env:TAG.Substring(5))") { throw 'Wrong version' }
 
   box:
-    if: startsWith(github.ref_name, 'box-v')
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'box-v')
     runs-on: ubuntu-24.04
     permissions: {contents: write}
     timeout-minutes: 15
