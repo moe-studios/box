@@ -1,16 +1,90 @@
 use super::{BOX, Client, check};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::{
     env, fs,
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(windows)]
+fn dpapi(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{
+            CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+        },
+    };
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len().try_into()?,
+        pbData: bytes.as_ptr().cast_mut(),
+    };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // DPAPI reads the input for the duration of the call. Copy the user-scoped
+    // result before releasing the Windows-owned buffer with LocalFree.
+    unsafe {
+        let ok = if encrypt {
+            CryptProtectData(
+                &input,
+                null(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        } else {
+            CryptUnprotectData(
+                &input,
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        ensure!(!out.pbData.is_null(), "Missing DPAPI output");
+        let result = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        Ok(result)
+    }
+}
+fn protect(bytes: &[u8]) -> Result<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        dpapi(bytes, true)
+    }
+    #[cfg(unix)]
+    {
+        Ok(bytes.to_vec())
+    }
+}
+fn unprotect(bytes: &[u8]) -> Result<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        dpapi(bytes, false)
+    }
+    #[cfg(unix)]
+    {
+        Ok(bytes.to_vec())
+    }
+}
 pub fn path() -> Result<PathBuf> {
+    #[cfg(windows)]
+    let dir = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .context("missing LOCALAPPDATA")?;
+    #[cfg(unix)]
     let dir = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -26,11 +100,13 @@ fn valid(s: &str) -> bool {
 }
 pub fn load(path: &Path) -> Result<String> {
     let meta = fs::symlink_metadata(path).context("No saved session. Run desuwa-box login")?;
+    ensure!(meta.is_file(), "session must be a regular file");
+    #[cfg(unix)]
     ensure!(
-        meta.is_file() && meta.permissions().mode() & 0o077 == 0,
+        meta.permissions().mode() & 0o077 == 0,
         "session must be a private file (chmod 600)"
     );
-    let token = fs::read_to_string(path)?;
+    let token = String::from_utf8(unprotect(&fs::read(path)?)?)?;
     ensure!(valid(&token), "Invalid session; run desuwa-box login");
     Ok(format!("Bearer {token}"))
 }
@@ -53,13 +129,18 @@ pub fn logout(client: &mut Client, path: &Path) -> Result<()> {
 }
 pub fn login(client: &mut Client, path: &Path, no_browser: bool) -> Result<()> {
     let dir = path.parent().context("invalid config path")?;
+    #[cfg(windows)]
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
     let meta = fs::symlink_metadata(dir)?;
+    ensure!(meta.is_dir(), "invalid config directory");
+    #[cfg(unix)]
     ensure!(
-        meta.is_dir() && meta.permissions().mode() & 0o077 == 0,
+        meta.permissions().mode() & 0o077 == 0,
         "private config directory required: chmod 700 {dir:?}"
     );
     let start: Value = check(client.post("device/start").call())?.into_json()?;
@@ -78,9 +159,20 @@ pub fn login(client: &mut Client, path: &Path, no_browser: bool) -> Result<()> {
         &code[4..8],
         &code[8..]
     );
-    if !no_browser && (env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some())
+    if !no_browser
+        && (cfg!(any(windows, target_os = "macos"))
+            || env::var_os("DISPLAY").is_some()
+            || env::var_os("WAYLAND_DISPLAY").is_some())
     {
-        let _ = Command::new("xdg-open")
+        #[cfg(windows)]
+        let mut opener = Command::new("rundll32.exe");
+        #[cfg(windows)]
+        opener.arg("url.dll,FileProtocolHandler");
+        #[cfg(target_os = "macos")]
+        let mut opener = Command::new("/usr/bin/open");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let mut opener = Command::new("xdg-open");
+        let _ = opener
             .arg(format!("{BOX}/device"))
             .env_remove("BOX_SESSION")
             .stdin(Stdio::null())
@@ -110,14 +202,14 @@ pub fn login(client: &mut Client, path: &Path, no_browser: bool) -> Result<()> {
             "invalid session response"
         );
         let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.write(true).create_new(true).open(&temp)?;
         let saved = (|| -> Result<()> {
-            file.write_all(token.as_bytes())?;
+            file.write_all(&protect(token.as_bytes())?)?;
             file.sync_all()?;
+            drop(file);
             if path.try_exists()? {
                 logout(client, path)?;
             }
@@ -135,4 +227,17 @@ pub fn login(client: &mut Client, path: &Path, no_browser: bool) -> Result<()> {
         return Ok(());
     }
     bail!("Pairing expired. Run desuwa-box login again.")
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn platform_storage_round_trip() -> Result<()> {
+        let token = b"temporary test data";
+        let encoded = protect(token)?;
+        #[cfg(windows)]
+        assert_ne!(encoded, token);
+        assert_eq!(unprotect(&encoded)?, token);
+        Ok(())
+    }
 }

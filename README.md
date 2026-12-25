@@ -2,6 +2,28 @@
 
 One-file temporary shares at https://box.desuwa.moe. Drop, paste or pick one file, then copy the link. Keep that page open if you want to delete a file early: there is no upload history. Anyone holding the URL can download the original bytes and see the original filename. Links do not remove copies already downloaded.
 
+## Install the CLI
+
+**Linux** (x86_64 or ARM64)
+
+```sh
+curl -fsSL https://github.com/moe-studios/box/releases/latest/download/install.sh | sh
+```
+
+**macOS** (Intel or Apple Silicon)
+
+```sh
+curl -fsSL https://github.com/moe-studios/box/releases/latest/download/install.sh | sh
+```
+
+**Windows** (x64 or ARM64, PowerShell)
+
+```powershell
+iex (New-Object Net.WebClient).DownloadString('https://github.com/moe-studios/box/releases/latest/download/install.ps1')
+```
+
+Each installer checks the executable’s SHA-256 before installation. [Manual downloads](https://github.com/moe-studios/box/releases/latest) · [CLI documentation](cli/README.md)
+
 ## Terminal uploads
 
 See [the Rust CLI](cli/README.md). `desuwa-box login` opens `/device` or prints instructions for another browser. Browser login returns to that fixed path using the signed OIDC flow. Pairing needs a signed-in, same-origin form submission and a separate terminal proof within 10 minutes. Conditional R2 writes make approval and exchange single-use. The private `device/` prefix is outside the public file namespace and holds hashed credentials, deadlines and (after approval) account subjects. The Worker checks each bearer against R2, allows upload operations only and removes the record on CLI logout. Expired records are rejected immediately and swept after a grace period. Seven-day CLI grants are independent of browser logout; there is no refresh token.
@@ -20,3 +42,7 @@ See [the Rust CLI](cli/README.md). `desuwa-box login` opens `/device` or prints 
 Node 24+, `npm ci`, `npm test`, `npm run check`, `npx wrangler deploy --dry-run`. Tests use an ephemeral local R2 namespace. For local HTTPS use `npm run dev -- --local-protocol https`; OIDC and mutation origins are pinned to production. Never use production secrets locally.
 
 Deploy with `npm run deploy` from a clean checkout. Prerequisites: proxied `box.desuwa.moe` DNS, the OIDC client above, private `desuwa-box` R2 bucket with public domains disabled and seven-day expiration rule, and a high-entropy Worker secret `SESSION_KEY`. Set Worker secret `R2_SIGNER` to JSON containing `accessKeyId` and `secretAccessKey` for an R2 object read/write token restricted to this bucket. Apply `npx wrangler r2 bucket cors set desuwa-box --file cors.json` on initial setup and verify only the Box origin may PUT and read ETag. Keep the incomplete multipart abort lifecycle rule enabled. The account-specific S3 endpoint in `src/multipart.ts` is also the CSP upload destination. For initial deployment supply a protected temporary JSON secrets file with `--secrets-file`; remove it afterward. Never configure cache overrides on the route. Verify the version, route, private bucket, cron and secret name after deployment. Test a uniquely named non-sensitive upload, compare the public download bytes and suggested filename in a signed-out browser, delete it and verify 404.
+
+## Releases
+
+Push a signed `box-vX.Y.Z` or `cli-vX.Y.Z` tag to run [Release](.github/workflows/release.yml). Update `RELEASE.md` or `cli/RELEASE.md` first. CLI tags must match `cli/Cargo.toml` and `Cargo.lock`. The CLI owns GitHub's Latest link. Box releases test and package the Worker separately; deployment remains manual.
