@@ -1,6 +1,6 @@
 # Desuwa Box
 
-One-file temporary shares at https://box.desuwa.moe. Drop, paste or pick one file, then copy the link. Keep that page open if you want to delete a file early: there is no upload history. Anyone holding the URL can download the original bytes and see the original filename. Links do not remove copies already downloaded.
+One-file temporary shares at https://box.desuwa.moe. Drop, paste or pick one file, then copy the link. Keep that page open if you want to delete a file early: there is no upload history. Anyone holding the URL can download the original bytes and see the original filename.
 
 ## Install the CLI
 
