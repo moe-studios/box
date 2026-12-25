@@ -61,7 +61,7 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then ext='.exe'; fi
           exe="target/$TARGET/release/desuwa-box$ext"
           if [[ $TARGET == aarch64-apple-darwin && $(uname -m) == x86_64 ]]; then
-            lipo -verify_arch arm64 "$exe"
+            [[ $(lipo -archs "$exe") == arm64 ]]
           else
             "$exe" login --help
             [[ $("$exe" --version | tr -d '\r') == "desuwa-box ${TAG#cli-v}" ]]
@@ -120,7 +120,7 @@ jobs:
         if: inputs.cross_mac && matrix.runner == 'macos-26'
         run: |
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/moe-studios/box/releases/download/$TAG/desuwa-box-macos-aarch64" -o apple-silicon
-          lipo -verify_arch arm64 apple-silicon
+          test "$(lipo -archs apple-silicon)" = arm64
       - name: Verify released installer on Windows
         if: runner.os == 'Windows'
         shell: pwsh
