@@ -7,6 +7,10 @@ on:
         description: Existing CLI tag to recover after a failed build (no retagging)
         type: string
         required: true
+      verify_only:
+        description: Test existing CLI release installers without publishing
+        type: boolean
+        default: false
       cross_mac:
         description: Build Apple Silicon on Intel if ARM runners are unavailable
         type: boolean
@@ -21,7 +25,7 @@ env:
 
 jobs:
   cli:
-    if: startsWith(inputs.cli_tag || github.ref_name, 'cli-v')
+    if: startsWith(inputs.cli_tag || github.ref_name, 'cli-v') && !inputs.verify_only
     strategy:
       fail-fast: false
       matrix: &platforms
@@ -32,7 +36,7 @@ jobs:
           - {runner: macos-26, target: aarch64-apple-darwin, asset: macos-aarch64}
           - {runner: windows-2025, target: x86_64-pc-windows-msvc, asset: windows-x86_64.exe}
           - {runner: windows-11-arm, target: aarch64-pc-windows-msvc, asset: windows-aarch64.exe}
-    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-15-intel' || matrix.runner }}
+    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-26-intel' || matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,12 +107,16 @@ jobs:
 
   verify-install:
     needs: publish-cli
+    if: ${{ !cancelled() && (needs.publish-cli.result == 'success' || inputs.verify_only) }}
     strategy:
       fail-fast: false
       matrix: *platforms
-    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-15-intel' || matrix.runner }}
+    runs-on: ${{ inputs.cross_mac && matrix.runner == 'macos-26' && 'macos-26-intel' || matrix.runner }}
     timeout-minutes: 10
     steps:
+      - name: Require a versioned CLI release
+        shell: bash
+        run: '[[ $TAG =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - name: Verify released installer on Linux and macOS
         if: runner.os != 'Windows' && !(inputs.cross_mac && matrix.runner == 'macos-26')
         shell: bash
