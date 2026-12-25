@@ -2,5 +2,7 @@ node_modules/
 .wrangler/
 .dev.vars*
 .env*
-.impeccable/review/
+/.impeccable/
+/DESIGN.md
+/PRODUCT.md
 dist/
