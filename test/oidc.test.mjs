@@ -62,4 +62,16 @@ test("code exchange binds the verifier, audience, signature and nonce before iss
     env,
   );
   assert.deepEqual(await state.json(), { signedIn: true });
+  assert.equal(r.headers.get("location"), "/");
+  const device = await app.fetch(new Request(origin + "/device"), env);
+  const next = new URL(device.headers.get("location")).searchParams;
+  nonce = next.get("nonce");
+  callback.searchParams.set("state", next.get("state"));
+  const returned = await app.fetch(
+    new Request(callback, {
+      headers: { cookie: device.headers.get("set-cookie").split(";")[0] },
+    }),
+    env,
+  );
+  assert.equal(returned.headers.get("location"), "/device");
 });

@@ -1,7 +1,9 @@
 import { login, logout, read, callback, origin } from "./auth.ts";
 import { upload, download, remove, sweep, filePath } from "./files.ts";
 import { start, manage, storage } from "./multipart.ts";
+import { device, deviceUser } from "./device.ts";
 interface Env {
+  DEVICES: RateLimit;
   R2_SIGNER: string;
   SESSION_KEY: string;
   FILES: R2Bucket;
@@ -20,8 +22,23 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (method === "GET" && path === "/auth/login") return login(env.SESSION_KEY);
   if (method === "GET" && path === "/auth/callback")
     return callback(req, env.SESSION_KEY);
+  if (path === "/device" || path.startsWith("/api/device/"))
+    return device(req, env, path);
   if (path.startsWith("/api/")) {
-    const sub = (await read(req, env.SESSION_KEY))?.sub;
+    const cli =
+      method === "POST" &&
+      [
+        "/api/upload",
+        "/api/start",
+        "/api/part",
+        "/api/complete",
+        "/api/abort",
+      ].includes(path);
+    const sub = req.headers.has("authorization")
+      ? cli
+        ? (await deviceUser(req, env))?.sub
+        : undefined
+      : (await read(req, env.SESSION_KEY))?.sub;
     if (path === "/api/session" && method === "GET")
       return Response.json({ signedIn: !!sub });
     if (!sub) return new Response("Please sign in again.", { status: 401 });
@@ -69,7 +86,10 @@ export default {
     }
     const out = new Response(res.body, res);
     out.headers.set("Cache-Control", "private, no-store, no-transform");
-    out.headers.set("Referrer-Policy", "no-referrer");
+    out.headers.set(
+      "Referrer-Policy",
+      new URL(req.url).pathname === "/device" ? "same-origin" : "no-referrer",
+    );
     out.headers.set("X-Content-Type-Options", "nosniff");
     out.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     const base = "default-src 'none'; frame-ancestors 'none'; base-uri 'none';";

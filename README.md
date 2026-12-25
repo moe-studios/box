@@ -2,6 +2,10 @@
 
 One-file temporary shares at https://box.desuwa.moe. Drop, paste or pick one file, then copy the link. Keep that page open if you want to delete a file early: there is no upload history. Anyone holding the URL can download the original bytes and see the original filename. Links do not remove copies already downloaded.
 
+## Terminal uploads
+
+See [the Rust CLI](cli/README.md). `desuwa-box login` opens `/device` or prints instructions for another browser. Browser login returns to that fixed path using the signed OIDC flow. Pairing needs a signed-in, same-origin form submission and a separate terminal proof within 10 minutes. Conditional R2 writes make approval and exchange single-use. The private `device/` prefix is outside the public file namespace and holds hashed credentials, deadlines and (after approval) account subjects. The Worker checks each bearer against R2, allows upload operations only and removes the record on CLI logout. Expired records are rejected immediately and swept after a grace period. Seven-day CLI grants are independent of browser logout; there is no refresh token.
+
 ## Boundaries
 
 - Desuwa OIDC authorization code + S256 PKCE, `openid` only. Public first-party client `desuwa-box`, exact callback `https://box.desuwa.moe/auth/callback`, no refresh token. A 12-hour signed, host-only cookie authorizes uploads and owner deletion. Signing out clears the Box cookie, not the identity provider session.

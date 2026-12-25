@@ -254,3 +254,28 @@ small {
     font-size: 15px;
   }
 }
+.device {
+  display: grid;
+  gap: 1em;
+  max-width: 34rem;
+}
+.device input {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  margin: 0.4em 0 1em;
+  padding: 0.65em;
+  font: 1.25rem monospace;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+.device button {
+  padding: 0.65em 0.9em;
+  margin-right: 0.6em;
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: var(--paper);
+}

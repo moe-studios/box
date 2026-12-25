@@ -149,9 +149,11 @@ export async function sweep(bucket: R2Bucket) {
     const expired = page.objects
       .filter(
         (o) =>
-          filePath.test("/" + o.key) &&
-          expiration(o) > 0 &&
-          expiration(o) <= Date.now(),
+          (o.key.startsWith("device/") &&
+            Number(o.customMetadata?.deviceUntil) + 600000 <= Date.now()) ||
+          (filePath.test("/" + o.key) &&
+            expiration(o) > 0 &&
+            expiration(o) <= Date.now()),
       )
       .map((o) => o.key);
     if (expired.length) await bucket.delete(expired);

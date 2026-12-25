@@ -22,3 +22,7 @@ crons = ["*/5 * * * *"]
 name = "UPLOADS"
 namespace_id = "38926145"
 simple = { limit = 20, period = 60 }
+[[ratelimits]]
+name = "DEVICES"
+namespace_id = "38926146"
+simple = { limit = 20, period = 60 }

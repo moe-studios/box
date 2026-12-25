@@ -62,7 +62,7 @@ export function logout() {
     headers: { "Set-Cookie": cookie("session") },
   });
 }
-export async function login(secret: string) {
+export async function login(secret: string, device = false) {
   const verifier = random(),
     nonce = random(),
     state = random();
@@ -83,7 +83,12 @@ export async function login(secret: string) {
     status: 303,
     headers: {
       Location: issuer + "/oidc/auth?" + params,
-      "Set-Cookie": await sign(secret, "flow", { verifier, nonce, state }, 600),
+      "Set-Cookie": await sign(
+        secret,
+        "flow",
+        { verifier, nonce, state, device },
+        600,
+      ),
     },
   });
 }
@@ -136,7 +141,7 @@ export async function callback(req: Request, secret: string) {
     )
       return fail();
     const headers = new Headers({
-      Location: "/",
+      Location: flow.device === true ? "/device" : "/",
       "Set-Cookie": cookie("flow"),
     });
     headers.append(
